@@ -1,4 +1,5 @@
 import type { Resolver } from '../dialects/common';
+import { normalizeDDL } from '../dialects/ddl-canonical';
 import { type DDL, type Delta, delta, findRow, parseEntityKey, type Row } from '../dialects/dialect';
 import { originUUID } from '../utils';
 import { mockResolver } from '../utils/mocks';
@@ -76,6 +77,27 @@ export class UnsupportedMergeError extends Error {
 		super(`the merge in migration ${folder} cannot be reconstructed. ${cause.message}`, { cause });
 	}
 }
+
+// Thrown when the state after a converted snapshot differs from the state that its old snapshot holds.
+// `entity` names the first entity that differs.
+export class StateMismatchError extends Error {
+	constructor(readonly folder: string, readonly entity: string) {
+		super(`the state of migration ${folder} differs from its old snapshot at ${entity}`);
+	}
+}
+
+const entityName = (json: string) => {
+	const row = JSON.parse(json);
+	return `${row.entityType} ${[row.schema, row.table, row.name].filter(Boolean).join('.')}`;
+};
+
+// Gives the name of the first entity that differs between two states, or undefined when they are equal.
+const stateDifference = (expected: Pick<DDL, 'entities'>, reconstructed: Pick<DDL, 'entities'>) => {
+	const [a, b] = [normalizeDDL(expected.entities.list()), normalizeDDL(reconstructed.entities.list())];
+	const [inA, inB] = [new Set(a), new Set(b)];
+	const differing = a.find((it) => !inB.has(it)) ?? b.find((it) => !inA.has(it));
+	return differing === undefined ? undefined : entityName(differing);
+};
 
 // Converts the snapshots of a migrations folder to the delta format. `files` must be in folder-name order.
 // Every converted snapshot is built from the states of the snapshots that come before it, so a merge starts
@@ -161,7 +183,12 @@ export const convertFolder = async <
 		deltas.push(...delta(to, description.fromEntities(rows)));
 		const diff = diffSnapshot(header, prevIds, await footprintsOfDeltas(start, deltas), deltas);
 		converted.set(snapshot.id, diff);
-		walk.finish(diff, start);
+		const state = walk.finish(diff, start);
+		const entity = stateDifference(
+			description.fromEntities(description.up.normalizeRows?.(snapshot.ddl ?? [], state) ?? snapshot.ddl ?? []),
+			state,
+		);
+		if (entity !== undefined) throw new StateMismatchError(folderOf.get(snapshot.id)!, entity);
 	}
 	return files.map((it) => converted.get(it.snapshot.id)!);
 };

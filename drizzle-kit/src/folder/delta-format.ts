@@ -1,6 +1,5 @@
 import type { Footprint } from '../commutativity/engine';
-import { normalizeDDL } from '../dialects/ddl-canonical';
-import { type DDL, type Def, type Delta, parseEntityKey, type Row } from '../dialects/dialect';
+import { type Def, type Delta, parseEntityKey, type Row } from '../dialects/dialect';
 import type { SchemaSource } from '../dialects/postgres/drizzle';
 import { array, validator } from '../dialects/simpleValidator';
 import type { SchemaMetadata } from '../dialects/utils';
@@ -151,20 +150,3 @@ export const diffSnapshot = <TVersion extends string, TDialect extends string>(
 	footprints: Footprint[],
 	deltas: Delta[],
 ): DiffSnapshot<TVersion, TDialect> => ({ type: 'diff', version, dialect, id, prevIds, footprints, deltas });
-
-const entityName = (json: string) => {
-	const row = JSON.parse(json);
-	return `${row.entityType} ${[row.schema, row.table, row.name].filter(Boolean).join('.')}`;
-};
-
-// Gives the name of the first entity that differs between two states, or undefined when they are equal. `up`
-// uses it to check each converted snapshot against the state that its old snapshot held.
-export const stateDifference = (
-	expected: Pick<DDL, 'entities'>,
-	reconstructed: Pick<DDL, 'entities'>,
-): string | undefined => {
-	const [a, b] = [normalizeDDL(expected.entities.list()), normalizeDDL(reconstructed.entities.list())];
-	const [inA, inB] = [new Set(a), new Set(b)];
-	const differing = a.find((it) => !inB.has(it)) ?? b.find((it) => !inA.has(it));
-	return differing === undefined ? undefined : entityName(differing);
-};
