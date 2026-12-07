@@ -1,4 +1,4 @@
-import { splitSqlType, trimDefaultValueSuffix } from 'src/dialects/postgres/grammar';
+import { buildArrayString, splitSqlType, toDefaultArray, trimDefaultValueSuffix } from 'src/dialects/postgres/grammar';
 import { expect, test } from 'vitest';
 
 test.each([
@@ -81,4 +81,22 @@ test('to default array', () => {
 	// expect.soft(toDefaultArray([{ key: 'one' }, { key: 'two' }], 1, (it) => JSON.stringify(it))).toBe(
 	// 	`{{"key":"one"},{"key":"two"}}`,
 	// );
+});
+
+test('array literals escape backslashes before quotes', () => {
+	const value = [{ a: 'hello"world', b: 'c:\\path' }];
+	const json = JSON.stringify(value[0]); // {"a":"hello\"world","b":"c:\\path"}
+
+	// every `\` and `"` of the JSON text gets its own backslash in the quoted array element
+	const expected = `{"{\\"a\\":\\"hello\\\\\\"world\\",\\"b\\":\\"c:\\\\\\\\path\\"}"}`;
+	expect.soft(toDefaultArray(value, 1, (it) => JSON.stringify(it))).toBe(expected);
+	expect.soft(buildArrayString(value, 'jsonb')).toBe(expected);
+
+	// the element is only quotes and backslashes: unescaping the literal gives the JSON text back
+	const unescape = (literal: string) => literal.slice(2, -2).replace(/\\(.)/g, '$1');
+	expect.soft(unescape(toDefaultArray(value, 1, (it) => JSON.stringify(it)))).toBe(json);
+	expect.soft(unescape(buildArrayString(value, 'jsonb'))).toBe(json);
+
+	// nothing changes for values without a backslash or a quote
+	expect.soft(toDefaultArray([[1, 2]], 1, (it) => JSON.stringify(it))).toBe('{"[1,2]"}');
 });

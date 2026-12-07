@@ -384,9 +384,10 @@ export const toDefaultArray = (
 	depth: number = 0,
 ): string => {
 	if (depth === dimensions) {
+		// the element is quoted in the array literal: backslashes must be escaped before the quotes,
+		// or the `\"` that JSON.stringify emits turns into `\\"` and ends the element early
 		const res = cb(value);
-		if (res.includes('"')) return `"${res.replaceAll('"', '\\"')}"`;
-		return `"${res}"`;
+		return `"${res.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 	}
 
 	if (Array.isArray(value)) {
@@ -1869,7 +1870,7 @@ export function buildArrayString(array: any[], sqlType: string): string {
 			}
 
 			if (typeof value === 'object') {
-				return `"${JSON.stringify(value).replaceAll('"', '\\"')}"`;
+				return `"${JSON.stringify(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 			}
 
 			if (typeof value === 'string') {
